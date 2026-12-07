@@ -13,7 +13,8 @@ export type CommsQueueTab = 'comms' | 'queue';
 
 interface CommsQueueViewProps {
   session: AuthSession;
-  initialTab?: CommsQueueTab;
+  tab: CommsQueueTab;
+  onTabChange: (tab: CommsQueueTab) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
@@ -25,10 +26,10 @@ interface CommsOverviewPayload {
 
 export function CommsQueueView({
   session,
-  initialTab = 'comms',
+  tab,
+  onTabChange: setTab,
   onNotify,
 }: CommsQueueViewProps) {
-  const [tab, setTab] = useState<CommsQueueTab>(initialTab);
   const [commsData, setCommsData] = useState<CommsOverviewPayload | null>(null);
   const [commsError, setCommsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -36,10 +37,6 @@ export function CommsQueueView({
   const [selectedTemplate, setSelectedTemplate] = useState('');
   const [selectedLearnerId, setSelectedLearnerId] = useState('');
   const [sending, setSending] = useState(false);
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
 
   async function loadComms() {
     setLoading(true);

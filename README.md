@@ -83,7 +83,7 @@ The server listens on `http://localhost:3000` (health probes at `/healthz` and `
 ### 4. Production OIDC + PostgreSQL Setup (Vercel / Cloud Run)
 
 1. Provision a PostgreSQL 18 database and create `schoolos_migrator` and `schoolos_runtime` roles (`packages/database/README.md`).
-2. Run migrations `0001`–`0005` (`MIGRATION_DATABASE_URL=... npm run db:migrate`), grant `schoolos_app` to `schoolos_runtime`, and verify via `DATABASE_URL=... npm run db:verify`.
+2. Run migrations `0001`–`0006` (`MIGRATION_DATABASE_URL=... npm run db:migrate`), grant `schoolos_app` to `schoolos_runtime`, and verify via `DATABASE_URL=... npm run db:verify`. Migration `0006` adds explicit service-point assignments; unassigned staff cannot operate queue desks.
 3. Provision an active tenant in `platform.tenants` and user membership in `platform.tenant_memberships` matching your OIDC provider's `(oidc_issuer, oidc_subject)` using the RLS-scoped seeder:
    ```bash
    MIGRATION_DATABASE_URL="..." \
@@ -109,10 +109,10 @@ The server listens on `http://localhost:3000` (health probes at `/healthz` and `
 | `npm run build` | Build production frontend bundle (`vite build`) |
 | `npm run lint` / `npm run typecheck` | Run TypeScript static check (`tsc --noEmit`) |
 | `npm test` | Run security, OIDC adapter, tenant-transaction, and database transaction tests |
-| `npm run db:migrate` | Apply PostgreSQL migrations `0001`–`0005` via `MIGRATION_DATABASE_URL` |
+| `npm run db:migrate` | Apply PostgreSQL migrations `0001`–`0006` via `MIGRATION_DATABASE_URL` |
 | `npm run db:seed:oidc` | Seed an active tenant + OIDC membership inside a transaction-scoped RLS context |
 | `npm run db:verify` | Verify least-privilege runtime DB role (`schoolos_app`, no `BYPASSRLS` / `SUPERUSER`) |
-| `npm run prod:preflight` | Verify `SESSION_SECRET`, live OIDC Discovery/JWKS, DB role privileges, and migrations `0001`–`0005` |
+| `npm run prod:preflight` | Verify `SESSION_SECRET`, live OIDC Discovery/JWKS, DB role privileges, and migrations `0001`–`0006` |
 | `bash scripts/test-postgres-security.sh` | Run disposable-DB RLS & append-only SQL assertions (`DATABASE_URL` required) |
 
 Automated CI workflows in `.github/workflows/p0-security.yml` and `.github/workflows/postgres-foundation.yml` enforce unit tests, TypeScript checks, Vite builds, PostgreSQL migration ordering, role privilege checks, and cross-tenant RLS isolation tests.

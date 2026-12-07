@@ -14,7 +14,8 @@ export type ReportTab =
 
 interface ReportsHubViewProps {
   session: AuthSession;
-  initialTab?: ReportTab;
+  tab: ReportTab;
+  onTabChange: (tab: ReportTab) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
@@ -40,17 +41,13 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 
 export function ReportsHubView({
   session,
-  initialTab = 'overview',
+  tab,
+  onTabChange: setTab,
   onNotify,
 }: ReportsHubViewProps) {
-  const [tab, setTab] = useState<ReportTab>(initialTab);
   const [data, setData] = useState<ReportsOverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
 
   async function loadReports() {
     setLoading(true);

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Pool } from 'pg';
 import { withTenantTransaction } from './tenant-transaction.ts';
+import { isValidSchoolSlug } from '../../../src/school-slug.ts';
 
 export interface ResolvedTenantMembership {
   userId: string;
@@ -14,15 +15,17 @@ export interface ResolvedTenantMembership {
   roleLabel: string;
   schoolIds: string[];
   assignedClassIds: string[];
+  assignedServicePointIds: string[];
   linkedLearnerIds: string[];
 }
 
 export async function resolveOidcMembership(
   pool: Pool,
   issuer: string,
-  subject: string
+  subject: string,
+  schoolSlug?: string
 ): Promise<ResolvedTenantMembership | null> {
-  if (!issuer || !subject) {
+  if (!issuer || !subject || (schoolSlug !== undefined && !isValidSchoolSlug(schoolSlug))) {
     return null;
   }
 
@@ -45,6 +48,7 @@ export async function resolveOidcMembership(
         m.role_label,
         m.school_ids,
         m.assigned_class_ids,
+        m.assigned_service_point_ids,
         m.linked_learner_ids
       FROM platform.tenant_memberships m
       JOIN platform.tenants t ON t.id = m.tenant_id
@@ -52,10 +56,11 @@ export async function resolveOidcMembership(
         AND m.oidc_subject = $2
         AND m.status = 'ACTIVE'
         AND t.status = 'ACTIVE'
+        AND ($3::text IS NULL OR t.tenant_key = $3)
       ORDER BY m.created_at ASC
       LIMIT 1
       `,
-      [issuer, subject]
+      [issuer, subject, schoolSlug ?? null]
     );
     await client.query('COMMIT');
     const row = result.rows[0];
@@ -72,6 +77,7 @@ export async function resolveOidcMembership(
       roleLabel: String(row.role_label),
       schoolIds: Array.isArray(row.school_ids) ? row.school_ids.map(String) : [],
       assignedClassIds: Array.isArray(row.assigned_class_ids) ? row.assigned_class_ids.map(String) : [],
+      assignedServicePointIds: Array.isArray(row.assigned_service_point_ids) ? row.assigned_service_point_ids.map(String) : [],
       linkedLearnerIds: Array.isArray(row.linked_learner_ids) ? row.linked_learner_ids.map(String) : [],
     };
   } catch (err) {
@@ -102,15 +108,17 @@ export async function getActiveMembershipById(
         m.role_label,
         m.school_ids,
         m.assigned_class_ids,
+        m.assigned_service_point_ids,
         m.linked_learner_ids
       FROM platform.tenant_memberships m
       JOIN platform.tenants t ON t.id = m.tenant_id
       WHERE m.id = $1
+        AND m.tenant_id = $2
         AND m.status = 'ACTIVE'
         AND t.status = 'ACTIVE'
       LIMIT 1
       `,
-      [userId]
+      [userId, tenantId]
     );
     const row = result.rows[0];
     if (!row) return null;
@@ -126,6 +134,7 @@ export async function getActiveMembershipById(
       roleLabel: String(row.role_label),
       schoolIds: Array.isArray(row.school_ids) ? row.school_ids.map(String) : [],
       assignedClassIds: Array.isArray(row.assigned_class_ids) ? row.assigned_class_ids.map(String) : [],
+      assignedServicePointIds: Array.isArray(row.assigned_service_point_ids) ? row.assigned_service_point_ids.map(String) : [],
       linkedLearnerIds: Array.isArray(row.linked_learner_ids) ? row.linked_learner_ids.map(String) : [],
     };
   });

@@ -64,9 +64,7 @@ export function ParentPortalView({ session, onNotify }: ParentPortalViewProps) {
           method: 'POST',
           body: JSON.stringify({
             servicePointId,
-            priority: 'APPOINTMENT',
-            priorityReason: 'Parent Portal Pre-Booked Appointment',
-            staffInternalNote: ticketNote,
+            visitReason: ticketNote,
           }),
         }
       );
@@ -360,7 +358,9 @@ export function ParentPortalView({ session, onNotify }: ParentPortalViewProps) {
           <p className="text-xs text-slate-500">
             Receive an anonymised queue token before arriving at the Bursar or Admissions desk.
           </p>
+          <label htmlFor="parent-service-point" className="block text-sm font-medium text-slate-700">Service point</label>
           <select
+            id="parent-service-point"
             value={servicePointId}
             onChange={(e) => setServicePointId(e.target.value)}
             className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
@@ -371,16 +371,20 @@ export function ParentPortalView({ session, onNotify }: ParentPortalViewProps) {
               </option>
             ))}
           </select>
+          <label htmlFor="parent-visit-reason" className="block text-sm font-medium text-slate-700">Reason for visit</label>
           <input
+            id="parent-visit-reason"
             type="text"
+            maxLength={500}
             value={ticketNote}
             onChange={(e) => setTicketNote(e.target.value)}
             placeholder="Reason for visit (kept private off public screens)"
             className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
           />
+          {data.servicePoints.length === 0 && <p className="text-sm text-slate-600">No service points are available for your verified dependants.</p>}
           <button
             type="submit"
-            disabled={booking}
+            disabled={booking || !servicePointId}
             className="px-4 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 disabled:opacity-50"
           >
             {booking ? 'Issuing Token...' : 'Book Campus Queue Token'}
@@ -388,7 +392,7 @@ export function ParentPortalView({ session, onNotify }: ParentPortalViewProps) {
         </form>
 
         <div className="space-y-2 text-xs">
-          <div className="font-semibold text-slate-900">Active Campus Queue Screen</div>
+          <div className="font-semibold text-slate-900">Your Campus Queue Tokens</div>
           <div className="border border-slate-200 rounded-md divide-y divide-slate-100">
             {data.queueTickets.map((qt) => (
               <div key={qt.id} className="px-3.5 py-2.5 flex items-center justify-between font-mono">

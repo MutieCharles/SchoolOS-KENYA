@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { DataPrivacyAuditWidget } from './DataPrivacyAuditWidget';
 import { OverviewSocView } from './OverviewSocView';
 import { GrcAuditAiView } from './GrcAuditAiView';
@@ -8,20 +7,17 @@ export type SocGrcTab = 'soc' | 'privacy' | 'ai' | 'audit' | 'grc' | 'prd';
 
 interface SocGrcViewProps {
   session: AuthSession;
-  initialTab?: SocGrcTab;
+  tab: SocGrcTab;
+  onTabChange: (tab: SocGrcTab) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
 export function SocGrcView({
   session,
-  initialTab = 'soc',
+  tab,
+  onTabChange: setTab,
   onNotify,
 }: SocGrcViewProps) {
-  const [tab, setTab] = useState<SocGrcTab>(initialTab);
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
 
   return (
     <div className="space-y-6">

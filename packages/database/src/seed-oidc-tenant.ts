@@ -29,6 +29,7 @@ export interface SeedOidcTenantInput {
   roleLabel?: string;
   schoolIds?: string[];
   assignedClassIds?: string[];
+  assignedServicePointIds?: string[];
   linkedLearnerIds?: string[];
   runtimeDbRole?: string;
 }
@@ -95,6 +96,7 @@ export async function seedOidcTenantMembership(
   const roleLabel = input.roleLabel?.trim() || input.roleCode;
   const schoolIdsJson = JSON.stringify(input.schoolIds ?? []);
   const classIdsJson = JSON.stringify(input.assignedClassIds ?? []);
+  const servicePointIdsJson = JSON.stringify(input.assignedServicePointIds ?? []);
   const learnerIdsJson = JSON.stringify(input.linkedLearnerIds ?? []);
 
   let runtimeRoleGranted: string | null = null;
@@ -129,6 +131,7 @@ export async function seedOidcTenantMembership(
         school_ids,
         assigned_class_ids,
         linked_learner_ids,
+        assigned_service_point_ids,
         status
       )
       VALUES (
@@ -143,6 +146,7 @@ export async function seedOidcTenantMembership(
         $9::jsonb,
         $10::jsonb,
         $11::jsonb,
+        $12::jsonb,
         'ACTIVE'
       )
       ON CONFLICT (oidc_issuer, oidc_subject, tenant_id) DO UPDATE
@@ -153,6 +157,7 @@ export async function seedOidcTenantMembership(
             school_ids = EXCLUDED.school_ids,
             assigned_class_ids = EXCLUDED.assigned_class_ids,
             linked_learner_ids = EXCLUDED.linked_learner_ids,
+            assigned_service_point_ids = CASE WHEN $13::boolean THEN EXCLUDED.assigned_service_point_ids ELSE platform.tenant_memberships.assigned_service_point_ids END,
             status = 'ACTIVE',
             updated_at = now()
       RETURNING id
@@ -169,6 +174,8 @@ export async function seedOidcTenantMembership(
         schoolIdsJson,
         classIdsJson,
         learnerIdsJson,
+        servicePointIdsJson,
+        input.assignedServicePointIds !== undefined,
       ]
     );
 
@@ -230,6 +237,7 @@ if (isDirectExecution()) {
       roleLabel: process.env.SEED_ROLE_LABEL,
       schoolIds: parseCsvEnv(process.env.SEED_SCHOOL_IDS),
       assignedClassIds: parseCsvEnv(process.env.SEED_ASSIGNED_CLASS_IDS),
+      assignedServicePointIds: process.env.SEED_ASSIGNED_SERVICE_POINT_IDS === undefined ? undefined : parseCsvEnv(process.env.SEED_ASSIGNED_SERVICE_POINT_IDS),
       linkedLearnerIds: parseCsvEnv(process.env.SEED_LINKED_LEARNER_IDS),
       runtimeDbRole: process.env.SEED_RUNTIME_DB_ROLE,
     });
