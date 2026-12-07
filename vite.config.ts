@@ -34,6 +34,7 @@ export default defineConfig(() => {
       },
     },
     server: {
+      allowedHosts: ['sb-4z1zdzdcuayj.vercel.run', 'workspace-rso5th34-83b07841a14c15b8.v0.build'],
       // HMR is disabled in AI Studio iframe to prevent failed WebSocket connections.
       hmr: false,
       watch: null,
