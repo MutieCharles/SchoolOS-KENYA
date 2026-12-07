@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Pool } from 'pg';
 import { withTenantTransaction } from './tenant-transaction.ts';
+import { isValidSchoolSlug } from '../../../src/school-slug.ts';
 
 export interface ResolvedTenantMembership {
   userId: string;
@@ -20,9 +21,10 @@ export interface ResolvedTenantMembership {
 export async function resolveOidcMembership(
   pool: Pool,
   issuer: string,
-  subject: string
+  subject: string,
+  schoolSlug?: string
 ): Promise<ResolvedTenantMembership | null> {
-  if (!issuer || !subject) {
+  if (!issuer || !subject || (schoolSlug !== undefined && !isValidSchoolSlug(schoolSlug))) {
     return null;
   }
 
@@ -52,10 +54,11 @@ export async function resolveOidcMembership(
         AND m.oidc_subject = $2
         AND m.status = 'ACTIVE'
         AND t.status = 'ACTIVE'
+        AND ($3::text IS NULL OR t.tenant_key = $3)
       ORDER BY m.created_at ASC
       LIMIT 1
       `,
-      [issuer, subject]
+      [issuer, subject, schoolSlug ?? null]
     );
     await client.query('COMMIT');
     const row = result.rows[0];
@@ -106,11 +109,12 @@ export async function getActiveMembershipById(
       FROM platform.tenant_memberships m
       JOIN platform.tenants t ON t.id = m.tenant_id
       WHERE m.id = $1
+        AND m.tenant_id = $2
         AND m.status = 'ACTIVE'
         AND t.status = 'ACTIVE'
       LIMIT 1
       `,
-      [userId]
+      [userId, tenantId]
     );
     const row = result.rows[0];
     if (!row) return null;

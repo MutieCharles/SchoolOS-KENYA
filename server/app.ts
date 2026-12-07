@@ -8,6 +8,7 @@ import {
   resolveOidcMembership,
 } from '../packages/database/src/identity-repository.ts';
 import { createDatabasePool } from '../packages/database/src/pool.ts';
+import { isValidSchoolSlug, schoolPath } from '../src/school-slug.ts';
 import { generateGovernedAdvisory } from './gemini.ts';
 import { EXAM_SUBJECTS, EXAM_TERM_LABELS, EXAM_TITLES } from './exam-catalog.ts';
 import {
@@ -100,15 +101,15 @@ function sendDomainError(
   });
 }
 
-export function createApiApp(): express.Express {
+export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAdapter; pool: Pool } }): express.Express {
   const isProd = process.env.NODE_ENV === 'production';
   const oidcConfig = loadOidcConfigFromEnv(process.env);
-  const oidcRuntime: { adapter: OidcIdentityAdapter; pool: Pool } | null = oidcConfig
+  const oidcRuntime: { adapter: OidcIdentityAdapter; pool: Pool } | null = options?.oidcRuntime ?? (oidcConfig
     ? {
         adapter: new OidcIdentityAdapter(oidcConfig),
         pool: createDatabasePool(),
       }
-    : null;
+    : null);
 
   // Fail closed in production unless SESSION_SECRET, OIDC adapter, and PostgreSQL pool are configured.
   assertRuntimeSecurityConfig(process.env, Boolean(oidcRuntime));
@@ -241,8 +242,13 @@ export function createApiApp(): express.Express {
       return;
     }
     try {
+      const requestedSchool = req.query.school;
+      if (requestedSchool !== undefined && !isValidSchoolSlug(requestedSchool)) {
+        res.status(400).json({ error: { code: 'INVALID_SCHOOL_CODE', message: 'Enter a valid school code.' } });
+        return;
+      }
       const { authorizationUrl, signedTxCookie } =
-        await oidcRuntime.adapter.createAuthorizationRequest(getSessionSecret());
+        await oidcRuntime.adapter.createAuthorizationRequest(getSessionSecret(), requestedSchool);
       res.setHeader(
         'Set-Cookie',
         buildCookieString(OIDC_TX_COOKIE_NAME, signedTxCookie, {
@@ -295,12 +301,13 @@ export function createApiApp(): express.Express {
       const membership = await resolveOidcMembership(
         oidcRuntime.pool,
         identity.issuer,
-        identity.subject
+        identity.subject,
+        tx.schoolSlug
       );
       if (!membership) {
         res.redirect(
           302,
-          '/?oidc_error=No+active+school+tenant+membership+is+provisioned+for+this+OIDC+account.'
+          `${tx.schoolSlug ? schoolPath(tx.schoolSlug) : '/'}?oidc_error=${encodeURIComponent('Unable to sign in to the requested school. Check your account and school code.')}`
         );
         return;
       }
@@ -334,7 +341,7 @@ export function createApiApp(): express.Express {
           isProd,
         }),
       ]);
-      res.redirect(302, '/');
+      res.redirect(302, tx.schoolSlug ? schoolPath(tx.schoolSlug) : '/');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'OIDC authentication failed.';
       res.redirect(302, `/?oidc_error=${encodeURIComponent(msg)}`);

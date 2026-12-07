@@ -20,7 +20,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { ApiClientError, apiFetch, resolveApiUrl, setMemoryAuthToken } from './api/client';
+import { ApiClientError, apiFetch, setMemoryAuthToken } from './api/client';
 import { AccessVerificationView, type AccessTab } from './components/AccessVerificationView';
 import { CoDriverDrawer } from './components/CoDriverDrawer';
 import { CommsQueueView, type CommsQueueTab } from './components/CommsQueueView';
@@ -37,6 +37,8 @@ import { ProcurementStoresView } from './components/ProcurementStoresView';
 import { ReportsHubView, type ReportTab } from './components/ReportsHubView';
 import { SocGrcView, type SocGrcTab } from './components/SocGrcView';
 import { SystemSettingsView } from './components/SystemSettingsView';
+import { SchoolLoginView } from './components/SchoolLoginView';
+import { isValidSchoolSlug } from './school-slug';
 import type { AuthSession, PersonaOption, Tenant } from './types';
 
 type NavModule =
@@ -167,6 +169,10 @@ function isExaminationSubItem(entry: ExaminationNavEntry): entry is ExaminationS
 }
 
 export default function App() {
+  const path = window.location.pathname;
+  const schoolLinkRequested = path === '/schools' || path.startsWith('/schools/');
+  const schoolMatch = /^\/schools\/([^/]+)\/?$/.exec(path);
+  const schoolSlug = schoolMatch && isValidSchoolSlug(schoolMatch[1]) ? schoolMatch[1] : undefined;
   const [activeNav, setActiveNav] = useState<NavModule>('dashboard');
   const [presenceTab, setPresenceTab] = useState<PresenceSubTab>('attendance');
   const [examTab, setExamTab] = useState<ExamSubTab>('matrix');
@@ -320,6 +326,12 @@ export default function App() {
               '/api/v1/auth/oidc/session'
             );
             if (cancelledRef?.cancelled) return;
+            if (schoolLinkRequested && (!schoolSlug || oidcRes.tenant.slug !== schoolSlug)) {
+              setSession(null);
+              setOidcError(schoolSlug ? 'Sign in with an account authorised for this school.' : 'Enter a valid school code.');
+              setOidcLoginRequired(true);
+              return;
+            }
             setMemoryAuthToken(null);
             setTenants([oidcRes.tenant]);
             setSession({ token: '', user: oidcRes.user, tenant: oidcRes.tenant });
@@ -333,6 +345,13 @@ export default function App() {
             }
             throw sessErr;
           }
+          return;
+        }
+
+        if (schoolLinkRequested) {
+          setAuthMode(modeInfo.mode === 'DEMO' ? 'DEMO' : null);
+          if (!schoolSlug) setOidcError('Enter a valid school code.');
+          setOidcLoginRequired(true);
           return;
         }
 
@@ -460,39 +479,7 @@ export default function App() {
   }
 
   if (oidcLoginRequired) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-lg p-6 space-y-4">
-          <div>
-            <div className="text-xs font-mono text-emerald-700 font-semibold">
-              OIDC + POSTGRESQL IDENTITY ACTIVE
-            </div>
-            <h1 className="text-base font-semibold text-slate-900 mt-1">
-              SchoolOS Kenya — Sign In
-            </h1>
-          </div>
-          <p className="text-sm text-slate-700 leading-relaxed">
-            Authenticate with your institution&apos;s OpenID Connect provider. Tenant scope and
-            least-privilege role are resolved from PostgreSQL membership records after cryptographic
-            ID-token verification.
-          </p>
-          {oidcError && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800">
-              {oidcError}
-            </div>
-          )}
-          <div className="flex items-center gap-3 pt-1">
-            <a
-              href={resolveApiUrl('/api/v1/auth/oidc/login')}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Sign in with School Identity (OIDC)</span>
-            </a>
-          </div>
-        </div>
-      </div>
-    );
+    return <SchoolLoginView schoolSlug={schoolSlug} error={oidcError} available={authMode === 'OIDC'} demoAvailable={authMode === 'DEMO'} />;
   }
 
   if (!session) {
