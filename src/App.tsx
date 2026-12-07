@@ -4,6 +4,7 @@ import {
   Boxes,
   Briefcase,
   ClipboardCheck,
+  ChevronDown,
   FileBarChart2,
   FileSpreadsheet,
   KeyRound,
@@ -130,6 +131,7 @@ export default function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [personaDrawerOpen, setPersonaDrawerOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [examinationExpanded, setExaminationExpanded] = useState(true);
   const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'error' } | null>(null);
 
   function notify(msg: string, tone: 'info' | 'error' = 'info') {
@@ -460,23 +462,39 @@ export default function App() {
             const isActive = activeNav === item.id;
             return (
               <div key={item.id} className="space-y-1">
-                <button
-                  onClick={() => {
-                    setActiveNav(item.id);
-                    if (closeMobile) setMobileNavOpen(false);
-                  }}
-                  className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
-                    isActive
-                      ? 'bg-slate-800 text-white'
-                      : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
+                <div className="flex items-center">
+                  <button
+                    onClick={() => {
+                      setActiveNav(item.id);
+                      if (closeMobile) setMobileNavOpen(false);
+                    }}
+                    className={`min-w-0 flex-1 flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
+                      isActive
+                        ? 'bg-slate-800 text-white'
+                        : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                  {item.id === 'exams' && (
+                    <button
+                      type="button"
+                      aria-label={`${examinationExpanded ? 'Collapse' : 'Expand'} Examination submenu`}
+                      aria-expanded={examinationExpanded}
+                      aria-controls={`examination-submenu-${closeMobile ? 'mobile' : 'desktop'}`}
+                      onClick={() => setExaminationExpanded((expanded) => !expanded)}
+                      className="shrink-0 rounded-md p-2 text-slate-300 hover:bg-slate-800/60 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-300"
+                    >
+                      <ChevronDown className={`h-4 w-4 transition-transform ${examinationExpanded ? '' : '-rotate-90'}`} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
                 {item.id === 'exams' && (
                   <ul
+                    id={`examination-submenu-${closeMobile ? 'mobile' : 'desktop'}`}
                     aria-label="Examination submenu"
+                    hidden={!examinationExpanded}
                     className="ml-6 pl-3 border-l border-slate-700 space-y-0.5"
                   >
                     {EXAMINATION_NAV_ENTRIES.map((entry) =>
