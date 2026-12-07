@@ -3,18 +3,21 @@ import { KeyRound, ShieldCheck, UserCheck, Users } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../api/client';
 import type { AccessOverviewPayload, AuthSession } from '../types';
 
-type AccessTab = 'guardians' | 'users' | 'roles';
+export type AccessTab = 'guardians' | 'users' | 'roles';
 
 interface AccessVerificationViewProps {
   session: AuthSession;
+  tab: AccessTab;
+  onTabChange: (tab: AccessTab) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
 export function AccessVerificationView({
   session,
+  tab,
+  onTabChange: setTab,
   onNotify,
 }: AccessVerificationViewProps) {
-  const [tab, setTab] = useState<AccessTab>('guardians');
   const [data, setData] = useState<AccessOverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

@@ -41,7 +41,8 @@ export type PresenceSubTab = 'attendance' | 'subjects' | 'learners' | 'schools';
 
 interface PresenceAcademicsProps {
   session: AuthSession;
-  initialTab?: PresenceSubTab;
+  tab: PresenceSubTab;
+  onTabChange: (tab: PresenceSubTab) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
@@ -116,13 +117,10 @@ const DEFAULT_SUBJECTS = [
 
 export function PresenceAcademicsView({
   session,
-  initialTab = 'attendance',
+  tab: subTab,
+  onTabChange: setSubTab,
   onNotify,
 }: PresenceAcademicsProps) {
-  const [subTab, setSubTab] = useState<PresenceSubTab>(initialTab);
-  useEffect(() => {
-    setSubTab(initialTab);
-  }, [initialTab]);
   const [attData, setAttData] = useState<AttendanceOverviewPayload | null>(null);
   const [schools, setSchools] = useState<School[]>([]);
   const [learners, setLearners] = useState<Learner[]>([]);

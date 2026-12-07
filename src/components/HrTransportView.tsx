@@ -13,7 +13,8 @@ export type HrTransportTab = 'hr' | 'transport';
 
 interface HrTransportViewProps {
   session: AuthSession;
-  initialTab?: HrTransportTab;
+  tab: HrTransportTab;
+  onTabChange: (tab: HrTransportTab) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
@@ -29,10 +30,10 @@ interface TransportOverviewPayload {
 
 export function HrTransportView({
   session,
-  initialTab = 'hr',
+  tab,
+  onTabChange: setTab,
   onNotify,
 }: HrTransportViewProps) {
-  const [tab, setTab] = useState<HrTransportTab>(initialTab);
   const [hrData, setHrData] = useState<HrOverviewPayload | null>(null);
   const [hrError, setHrError] = useState<string | null>(null);
   const [transportData, setTransportData] = useState<TransportOverviewPayload | null>(null);
@@ -51,10 +52,6 @@ export function HrTransportView({
   const [eventType, setEventType] = useState<TripEvent['eventType']>('AFTERNOON_DROPOFF');
   const [learnerCount, setLearnerCount] = useState('28');
   const [tripNote, setTripNote] = useState('Afternoon departure verified by bus attendant.');
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
 
   async function loadAll() {
     setLoading(true);

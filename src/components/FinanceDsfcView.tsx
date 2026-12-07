@@ -49,7 +49,8 @@ export type FinanceTab =
 
 interface FinanceDsfcProps {
   session: AuthSession;
-  initialTab?: FinanceTab;
+  tab: FinanceTab;
+  onTabChange: (tab: FinanceTab) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
@@ -74,19 +75,15 @@ interface FinanceOverviewPayload {
 
 export function FinanceDsfcView({
   session,
-  initialTab = 'dsfc',
+  tab,
+  onTabChange: setTab,
   onNotify,
 }: FinanceDsfcProps) {
-  const [tab, setTab] = useState<FinanceTab>(initialTab);
   const [receiptSearch, setReceiptSearch] = useState('');
   const [coaSearch, setCoaSearch] = useState('');
   const [data, setData] = useState<FinanceOverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
 
   // DSFC sign-off control
   const [acceptExceptions, setAcceptExceptions] = useState(true);
