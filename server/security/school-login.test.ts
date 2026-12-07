@@ -38,7 +38,7 @@ test('school login requires a verified identity and active membership in the req
   const row = {
     user_id: userId, tenant_id: tenantId, tenant_slug: 'acacia-ridge', tenant_name: 'Acacia',
     oidc_subject: 'verified-person', email: 'user@example.test', full_name: 'Test User',
-    role_code: 'PRINCIPAL', role_label: 'Principal', school_ids: [], assigned_class_ids: [], linked_learner_ids: [],
+    role_code: 'PRINCIPAL', role_label: 'Principal', school_ids: [], assigned_class_ids: [], assigned_service_point_ids: ['desk-1'], linked_learner_ids: [],
   };
   const pool = {
     async connect() {
@@ -98,7 +98,9 @@ test('school login requires a verified identity and active membership in the req
   const sessionCookie = accepted.headers.getSetCookie().find((cookie) => cookie.startsWith('schoolos_session='))!.split(';')[0];
   const session = await fetch(`${base}/api/v1/auth/oidc/session`, { headers: { cookie: sessionCookie } });
   assert.equal(session.status, 200);
-  assert.equal((await session.json()).tenant.slug, 'acacia-ridge');
+  const sessionData = await session.json();
+  assert.equal(sessionData.tenant.slug, 'acacia-ridge');
+  assert.deepEqual(sessionData.user.assignedServicePointIds, ['desk-1']);
   membershipActive = false;
   const revoked = await fetch(`${base}/api/v1/auth/oidc/session`, { headers: { cookie: sessionCookie } });
   assert.equal(revoked.status, 401);

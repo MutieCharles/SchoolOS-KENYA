@@ -402,6 +402,7 @@ export function createSyntheticSeed(): SeedState {
       guardians: [
         {
           guardianId: 'grd-a-001',
+          accountUserId: 'u-a-parent',
           fullName: 'Wambui Kariuki',
           relationship: 'Mother',
           authorityStatus: 'VERIFIED',
@@ -1120,6 +1121,7 @@ export function createSyntheticSeed(): SeedState {
     {
       id: 'sp-a-bur',
       tenantId: TENANT_A_ID,
+      schoolId: '11111111-1111-4111-8111-111111110101',
       campusName: 'Karen Main Campus',
       code: 'BUR-01',
       name: 'Bursar Fee & Receipt Desk',
@@ -1129,6 +1131,7 @@ export function createSyntheticSeed(): SeedState {
     {
       id: 'sp-a-adm',
       tenantId: TENANT_A_ID,
+      schoolId: '11111111-1111-4111-8111-111111110101',
       campusName: 'Karen Main Campus',
       code: 'ADM-01',
       name: 'Admissions & Enrolment Desk',
@@ -1138,6 +1141,7 @@ export function createSyntheticSeed(): SeedState {
     {
       id: 'sp-b-bur',
       tenantId: TENANT_B_ID,
+      schoolId: '22222222-2222-4222-8222-222222220201',
       campusName: 'Nyali Coastal Campus',
       code: 'BUR-NYL',
       name: 'Coastline Bursar Counter',
@@ -1779,6 +1783,8 @@ export function createSyntheticSeed(): SeedState {
     {
       id: 'msg-a-001',
       tenantId: TENANT_A_ID,
+      learnerId: 'lrn-a-001',
+      recipientGuardianId: 'grd-a-001',
       templateCode: 'FEE_STATEMENT_NOTICE_V2',
       channel: 'SMS',
       purpose: 'FEE_ADMINISTRATION',

@@ -60,6 +60,7 @@ export interface SyntheticUser {
 
 export interface GuardianLink {
   guardianId: string;
+  accountUserId?: string;
   fullName: string;
   relationship: string;
   authorityStatus: 'VERIFIED' | 'PENDING_VERIFICATION' | 'REVOKED';
@@ -358,6 +359,7 @@ export interface DailyCloseRun {
 export interface ServicePoint {
   id: string;
   tenantId: string;
+  schoolId: string;
   campusName: string;
   code: string;
   name: string;
@@ -368,6 +370,7 @@ export interface ServicePoint {
 export interface QueueTicket {
   id: string;
   tenantId: string;
+  ownerUserId?: string;
   servicePointId: string;
   servicePointName: string;
   tokenNumber: string;
@@ -615,6 +618,8 @@ export interface MessageTemplate {
 export interface MessageDelivery {
   id: string;
   tenantId: string;
+  learnerId?: string;
+  recipientGuardianId?: string;
   templateCode: string;
   channel: 'SMS' | 'EMAIL' | 'PUSH';
   purpose: string;

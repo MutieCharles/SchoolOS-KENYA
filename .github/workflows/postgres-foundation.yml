@@ -46,7 +46,7 @@ jobs:
           SQL
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Apply migrations 0001–0004
+      - name: Apply ordered migrations
         run: npm run db:migrate
       - name: Provision runtime role membership
         run: |

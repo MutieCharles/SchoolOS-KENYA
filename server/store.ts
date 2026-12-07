@@ -251,7 +251,7 @@ const ROLE_PERMISSIONS: Record<RoleCode, string[]> = {
     'ai.review',
   ],
   QUEUE_ATTENDANT: ['school.read', 'queue.read', 'queue.serve'],
-  PARENT: ['school.read', 'parent.portal', 'queue.read', 'queue.serve'],
+  PARENT: ['school.read', 'parent.portal', 'queue.book'],
 };
 
 interface IdempotencyEntry {
@@ -417,8 +417,51 @@ class SchoolOsStore {
     });
   }
 
+  verifiedGuardian(user: SyntheticUser, learner: Learner) {
+    if (user.role !== 'PARENT' || learner.tenantId !== user.tenantId || !user.schoolIds.includes(learner.schoolId) || !(user.linkedLearnerIds ?? []).includes(learner.id)) return undefined;
+    return learner.guardians.find((guardian) => guardian.accountUserId === user.id && guardian.authorityStatus === 'VERIFIED');
+  }
+
+  canAccessClass(user: SyntheticUser, classId: string): boolean {
+    const schoolClass = this.state.classes.find((item) => item.id === classId && item.tenantId === user.tenantId);
+    if (!schoolClass) return false;
+    if (user.role === 'TEACHER') return user.schoolIds.includes(schoolClass.schoolId) && user.assignedClassIds.includes(classId);
+    if (user.role === 'PARENT') return this.state.learners.some((learner) => learner.classId === classId && this.verifiedGuardian(user, learner));
+    return true;
+  }
+
+  listScopedClasses(user: SyntheticUser) {
+    return this.state.classes.filter((schoolClass) => this.canAccessClass(user, schoolClass.id));
+  }
+
+  listScopedAssessments(user: SyntheticUser) {
+    return this.state.assessments.filter((assessment) => assessment.tenantId === user.tenantId && this.canAccessClass(user, assessment.classId));
+  }
+
+  listScopedAssessmentResults(user: SyntheticUser) {
+    const assessments = new Map(this.listScopedAssessments(user).map((assessment) => [assessment.id, assessment]));
+    return this.state.assessmentResults.filter((result) => {
+      if (result.tenantId !== user.tenantId) return false;
+      const assessment = assessments.get(result.assessmentId);
+      const learner = this.state.learners.find((item) => item.id === result.learnerId && item.tenantId === user.tenantId);
+      return Boolean(assessment && learner && (user.role !== 'TEACHER' || (learner.classId === assessment.classId && this.canAccessClass(user, learner.classId))));
+    });
+  }
+
+  listScopedRegisters(user: SyntheticUser) {
+    return this.state.registers
+      .filter((register) => register.tenantId === user.tenantId && this.canAccessClass(user, register.classId))
+      .map((register) => ({
+        ...register,
+        events: user.role !== 'TEACHER' ? register.events : register.events.filter((event) => this.state.learners.some((learner) =>
+          learner.id === event.learnerId && learner.tenantId === user.tenantId && learner.classId === register.classId
+        )),
+      }));
+  }
+
   listSchools(user: SyntheticUser): School[] {
-    return this.state.schools.filter((s) => s.tenantId === user.tenantId);
+    return this.state.schools.filter((school) => school.tenantId === user.tenantId &&
+      (user.role !== 'TEACHER' && user.role !== 'PARENT' || user.schoolIds.includes(school.id)));
   }
 
   createSchool(
@@ -483,7 +526,8 @@ class SchoolOsStore {
 
   getLearnerById(user: SyntheticUser, learnerId: string, correlationId: string): Learner {
     if (user.role === 'PARENT') {
-      const allowed = (user.linkedLearnerIds ?? []).includes(learnerId);
+      const linkedLearner = this.state.learners.find((learner) => learner.id === learnerId && learner.tenantId === user.tenantId);
+      const allowed = linkedLearner && this.verifiedGuardian(user, linkedLearner);
       if (!allowed) {
         this.appendAudit({
           tenantId: user.tenantId,
@@ -512,7 +556,7 @@ class SchoolOsStore {
       if (!ownLearner) {
         throw new DomainError(404, 'NOT_FOUND', 'Linked learner record not found.');
       }
-      return ownLearner;
+      return { ...ownLearner, guardians: ownLearner.guardians.filter((guardian) => guardian.accountUserId === user.id && guardian.authorityStatus === 'VERIFIED') };
     }
 
     this.requirePermission(user, 'learner.read', correlationId, 'LEARNER', learnerId);
@@ -535,20 +579,22 @@ class SchoolOsStore {
       });
       throw new DomainError(404, 'NOT_FOUND', 'Learner record not found in active tenant.');
     }
+    if (!this.canAccessClass(user, learner.classId)) {
+      throw new DomainError(404, 'NOT_FOUND', 'Learner record not found in active scope.');
+    }
     return learner;
   }
 
   listLearners(user: SyntheticUser, correlationId: string): Learner[] {
     if (user.role === 'PARENT') {
-      const ids = user.linkedLearnerIds ?? [];
-      return this.state.learners.filter(
-        (l) => l.tenantId === user.tenantId && ids.includes(l.id)
-      );
+      return this.state.learners
+        .filter((learner) => Boolean(this.verifiedGuardian(user, learner)))
+        .map((learner) => ({ ...learner, guardians: learner.guardians.filter((guardian) => guardian.accountUserId === user.id && guardian.authorityStatus === 'VERIFIED') }));
     }
     this.requirePermission(user, 'learner.read', correlationId, 'LEARNER', 'LIST');
     const scoped = this.state.learners.filter((l) => l.tenantId === user.tenantId);
     if (user.role === 'TEACHER') {
-      return scoped.filter((l) => user.assignedClassIds.includes(l.classId));
+      return scoped.filter((l) => this.canAccessClass(user, l.classId));
     }
     return scoped;
   }
@@ -638,7 +684,7 @@ class SchoolOsStore {
     if (!cls) {
       throw new DomainError(404, 'NOT_FOUND', 'Class not found in active tenant.');
     }
-    if (user.role === 'TEACHER' && !user.assignedClassIds.includes(cls.id)) {
+    if (!this.canAccessClass(user, cls.id)) {
       this.appendAudit({
         tenantId: user.tenantId,
         actorType: 'USER',
@@ -714,14 +760,17 @@ class SchoolOsStore {
     if (!reg) {
       throw new DomainError(404, 'NOT_FOUND', 'Register not found.');
     }
-    if (user.role === 'TEACHER' && !user.assignedClassIds.includes(reg.classId)) {
+    if (!this.canAccessClass(user, reg.classId)) {
       throw new DomainError(403, 'FORBIDDEN', 'Teacher is not assigned to this class register.');
     }
     const learner = this.state.learners.find(
       (l) => l.id === learnerId && l.tenantId === user.tenantId
     );
-    if (!learner) {
-      throw new DomainError(404, 'NOT_FOUND', 'Learner not found.');
+    if (!learner || learner.classId !== reg.classId || !this.canAccessClass(user, learner.classId)) {
+      throw new DomainError(404, 'NOT_FOUND', 'Learner not found in this class.');
+    }
+    if (!['PRESENT', 'LATE', 'AUTHORISED_ABSENCE', 'EARLY_DEPARTURE'].includes(code)) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Invalid attendance code.');
     }
 
     const existingEvents = reg.events.filter((e) => e.learnerId === learnerId);
@@ -806,7 +855,7 @@ class SchoolOsStore {
       (r) => r.id === registerId && r.tenantId === user.tenantId
     );
     if (!reg) throw new DomainError(404, 'NOT_FOUND', 'Register not found.');
-    if (user.role === 'TEACHER' && !user.assignedClassIds.includes(reg.classId)) {
+    if (!this.canAccessClass(user, reg.classId)) {
       throw new DomainError(403, 'FORBIDDEN', 'Teacher is not assigned to this class register.');
     }
     reg.status = 'SUBMITTED_LOCKED';
@@ -886,13 +935,13 @@ class SchoolOsStore {
     this.requirePermission(user, 'attendance.read', correlationId, 'ATTENDANCE', 'HEATMAP');
     const classById = new Map(
       this.state.classes
-        .filter((c) => c.tenantId === user.tenantId)
+        .filter((c) => this.canAccessClass(user, c.id))
         .map((c) => [c.id, c])
     );
 
     const byKey = new Map<string, TermAttendanceDayRecord>();
     for (const day of this.state.termAttendanceDays) {
-      if (day.tenantId !== user.tenantId) continue;
+      if (day.tenantId !== user.tenantId || !this.canAccessClass(user, day.classId)) continue;
       byKey.set(`${day.classId}::${day.sessionDate}`, { ...day });
     }
 
@@ -900,8 +949,7 @@ class SchoolOsStore {
     const week1MondayMs = Date.parse('2026-08-31T00:00:00Z');
 
     // Overlay live register state (including unsubmitted registers and interactive roll calls)
-    for (const reg of this.state.registers) {
-      if (reg.tenantId !== user.tenantId) continue;
+    for (const reg of this.listScopedRegisters(user)) {
       const cls = classById.get(reg.classId);
       const classCode = cls?.code ?? reg.className;
       const latestByLearner = new Map<string, AttendanceCode>();
@@ -1845,16 +1893,36 @@ class SchoolOsStore {
     return { close, incident };
   }
 
+  canAccessServicePoint(user: SyntheticUser, servicePointId: string): boolean {
+    const point = this.state.servicePoints.find((item) => item.id === servicePointId && item.tenantId === user.tenantId);
+    if (!point) return false;
+    if (user.role === 'PARENT') {
+      return user.schoolIds.includes(point.schoolId) && this.state.learners.some((learner) => learner.schoolId === point.schoolId && this.verifiedGuardian(user, learner));
+    }
+    if (user.role === 'PRINCIPAL') return user.schoolIds.includes(point.schoolId);
+    return user.schoolIds.includes(point.schoolId) && user.assignedServicePointIds.includes(point.id);
+  }
+
   issueQueueTicket(
     user: SyntheticUser,
-    body: { servicePointId: string; priority?: QueueTicket['priority']; priorityReason?: string; staffInternalNote?: string },
+    body: { servicePointId: string; priority?: QueueTicket['priority']; priorityReason?: string; staffInternalNote?: string; visitReason?: string },
     correlationId: string
   ): QueueTicket {
-    this.requirePermission(user, 'queue.serve', correlationId, 'QUEUE_TICKET', 'NEW');
+    const parentBooking = user.role === 'PARENT';
+    this.requirePermission(user, parentBooking ? 'queue.book' : 'queue.serve', correlationId, 'QUEUE_TICKET', 'NEW');
+    const allowedKeys = parentBooking ? ['servicePointId', 'visitReason'] : ['servicePointId', 'priority', 'priorityReason', 'staffInternalNote'];
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((key) => !allowedKeys.includes(key)) ||
+        typeof body.servicePointId !== 'string' || body.servicePointId.length > 128 ||
+        (body.visitReason !== undefined && (typeof body.visitReason !== 'string' || body.visitReason.length > 500)) ||
+        (body.staffInternalNote !== undefined && (typeof body.staffInternalNote !== 'string' || body.staffInternalNote.length > 500)) ||
+        (body.priorityReason !== undefined && (typeof body.priorityReason !== 'string' || body.priorityReason.length > 200)) ||
+        (body.priority !== undefined && !['STANDARD', 'ACCESSIBILITY_PRIORITY', 'APPOINTMENT'].includes(body.priority))) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Invalid queue booking fields.');
+    }
     const sp = this.state.servicePoints.find(
       (s) => s.id === body.servicePointId && s.tenantId === user.tenantId
     );
-    if (!sp) throw new DomainError(404, 'NOT_FOUND', 'Service point not found.');
+    if (!sp || !this.canAccessServicePoint(user, sp.id)) throw new DomainError(404, 'NOT_FOUND', 'Service point not found in active scope.');
     const countForPoint =
       this.state.queueTickets.filter((q) => q.tenantId === user.tenantId && q.servicePointId === sp.id)
         .length + 1;
@@ -1864,15 +1932,17 @@ class SchoolOsStore {
     const ticket: QueueTicket = {
       id: `qt-${crypto.randomUUID().slice(0, 8)}`,
       tenantId: user.tenantId,
+      ...(parentBooking ? { ownerUserId: user.id } : {}),
       servicePointId: sp.id,
       servicePointName: sp.name,
       tokenNumber,
       businessDate: new Date().toISOString().slice(0, 10),
       state: 'WAITING',
-      priority: body.priority || 'STANDARD',
-      priorityReason: body.priorityReason,
-      staffInternalNote:
-        body.staffInternalNote?.trim() || 'Standard service inquiry (excluded from public screen).',
+      priority: parentBooking ? 'APPOINTMENT' : body.priority || 'STANDARD',
+      priorityReason: parentBooking ? 'Parent portal appointment' : body.priorityReason,
+      staffInternalNote: parentBooking
+        ? body.visitReason?.trim() || 'Parent appointment'
+        : body.staffInternalNote?.trim() || 'Standard service inquiry (excluded from public screen).',
       issuedAt: new Date().toISOString(),
     };
     this.state.queueTickets.push(ticket);
@@ -1897,7 +1967,10 @@ class SchoolOsStore {
     const ticket = this.state.queueTickets.find(
       (q) => q.id === ticketId && q.tenantId === user.tenantId
     );
-    if (!ticket) throw new DomainError(404, 'NOT_FOUND', 'Queue ticket not found.');
+    if (!ticket || !this.canAccessServicePoint(user, ticket.servicePointId)) throw new DomainError(404, 'NOT_FOUND', 'Queue ticket not found in active scope.');
+    if (disposition !== undefined && (typeof disposition !== 'string' || disposition.length > 500)) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Invalid disposition.');
+    }
     const allowed: Record<QueueTicket['state'], QueueTicket['state'][]> = {
       WAITING: ['CALLED', 'DEFERRED', 'CANCELLED'],
       CALLED: ['SERVING', 'DEFERRED', 'CANCELLED'],
@@ -2124,7 +2197,7 @@ class SchoolOsStore {
       (c) => c.id === body.classId && c.tenantId === user.tenantId
     );
     if (!cls) throw new DomainError(404, 'NOT_FOUND', 'Class not found.');
-    if (user.role === 'TEACHER' && !user.assignedClassIds.includes(cls.id)) {
+    if (!this.canAccessClass(user, cls.id)) {
       throw new DomainError(403, 'FORBIDDEN', 'Teacher is not assigned to this class.');
     }
     const subject = EXAM_SUBJECTS.find((s) => s.code === body.subjectCode);
@@ -2179,28 +2252,27 @@ class SchoolOsStore {
     return created;
   }
 
+  validateAssessmentMark(user: SyntheticUser, body: { assessmentId: string; learnerId: string; score: number }, correlationId: string) {
+    this.requirePermission(user, 'exam.write', correlationId, 'ASSESSMENT', body.assessmentId);
+    const asm = this.state.assessments.find((assessment) => assessment.id === body.assessmentId && assessment.tenantId === user.tenantId);
+    if (!asm || !this.canAccessClass(user, asm.classId)) throw new DomainError(404, 'NOT_FOUND', 'Assessment not found in active scope.');
+    const learner = this.state.learners.find((item) => item.id === body.learnerId && item.tenantId === user.tenantId);
+    if (!learner || learner.classId !== asm.classId || !this.canAccessClass(user, learner.classId)) {
+      throw new DomainError(404, 'NOT_FOUND', 'Learner not found in this assessment class.');
+    }
+    const score = body.score;
+    if (typeof score !== 'number' || !Number.isFinite(score) || score < 0 || score > asm.maxScore) {
+      throw new DomainError(400, 'VALIDATION_FAILED', `Score must be between 0 and ${asm.maxScore}.`);
+    }
+    return { asm, learner, score };
+  }
+
   recordAssessmentMark(
     user: SyntheticUser,
     body: { assessmentId: string; learnerId: string; score: number },
     correlationId: string
   ): AssessmentResult {
-    this.requirePermission(user, 'exam.write', correlationId, 'ASSESSMENT', body.assessmentId);
-    const asm = this.state.assessments.find(
-      (a) => a.id === body.assessmentId && a.tenantId === user.tenantId
-    );
-    if (!asm) throw new DomainError(404, 'NOT_FOUND', 'Assessment not found.');
-    if (user.role === 'TEACHER' && !user.assignedClassIds.includes(asm.classId)) {
-      throw new DomainError(403, 'FORBIDDEN', 'Teacher is not assigned to this assessment class.');
-    }
-    const learner = this.state.learners.find(
-      (l) => l.id === body.learnerId && l.tenantId === user.tenantId
-    );
-    if (!learner) throw new DomainError(404, 'NOT_FOUND', 'Learner not found.');
-    const score = Number(body.score);
-    if (Number.isNaN(score) || score < 0 || score > asm.maxScore) {
-      throw new DomainError(400, 'VALIDATION_FAILED', `Score must be between 0 and ${asm.maxScore}.`);
-    }
-
+    const { asm, learner, score } = this.validateAssessmentMark(user, body, correlationId);
     const grade =
       score >= 80
         ? 'A'
@@ -2370,7 +2442,11 @@ class SchoolOsStore {
     body: { templateCode: string; learnerId: string },
     correlationId: string
   ): MessageDelivery {
-    this.requirePermission(user, 'comms.send', correlationId, 'COMMUNICATION', body.templateCode);
+    this.requirePermission(user, 'comms.send', correlationId, 'COMMUNICATION', 'DISPATCH');
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((key) => !['templateCode', 'learnerId'].includes(key)) ||
+        typeof body.templateCode !== 'string' || body.templateCode.length > 128 || typeof body.learnerId !== 'string' || body.learnerId.length > 128) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Invalid message dispatch fields.');
+    }
     const tpl = this.state.messageTemplates.find(
       (t) => t.code === body.templateCode && t.tenantId === user.tenantId
     );
@@ -2392,6 +2468,8 @@ class SchoolOsStore {
     const delivery: MessageDelivery = {
       id: `msg-${crypto.randomUUID().slice(0, 8)}`,
       tenantId: user.tenantId,
+      learnerId: learner.id,
+      recipientGuardianId: g.guardianId,
       templateCode: tpl.code,
       channel: tpl.channel,
       purpose: tpl.purpose,
@@ -2430,13 +2508,13 @@ class SchoolOsStore {
 
     if (q.includes('student') || q.includes('learner') || q.includes('enrol')) {
       this.requirePermission(user, 'learner.read', correlationId, 'CODRIVER', 'STUDENT_COUNT');
-      const all = this.state.learners.filter((l) => l.tenantId === tId);
+      const all = this.listLearners(user, correlationId);
       const active = all.filter((l) => l.enrolmentStatus === 'ACTIVE').length;
       const transferred = all.filter((l) => l.enrolmentStatus === 'TRANSFERRED').length;
       return {
         mode: 'DIRECT_QUERY' as const,
         title: 'Tenant-Scoped Enrolment Summary',
-        answer: `${tenant?.name} currently has ${active} ACTIVE learners and ${transferred} TRANSFERRED record(s) across ${this.state.classes.filter((c) => c.tenantId === tId).length} classes.`,
+        answer: `${tenant?.name} currently has ${active} ACTIVE learners and ${transferred} TRANSFERRED record(s) across ${this.listScopedClasses(user).length} classes.`,
         sources: ['learners', 'enrolments', 'class_memberships'],
       };
     }
@@ -2480,7 +2558,7 @@ class SchoolOsStore {
 
     // Default: System Health / SOC summary
     const openInc = this.state.incidents.filter((i) => i.tenantId === tId && i.status !== 'RESOLVED').length;
-    const missingRegs = this.state.registers.filter((r) => r.tenantId === tId && r.status === 'MISSING_REGISTER').length;
+    const missingRegs = this.listScopedRegisters(user).filter((r) => r.status === 'MISSING_REGISTER').length;
     const pendingChanges = this.state.changes.filter((c) => c.tenantId === tId && c.status === 'PROPOSED').length;
     return {
       mode: 'DIRECT_QUERY' as const,
@@ -2491,6 +2569,9 @@ class SchoolOsStore {
   }
 
   getAccessOverview(user: SyntheticUser, correlationId: string) {
+    if (!this.hasPermission(user.role, 'school.write') && !this.hasPermission(user.role, 'audit.read')) {
+      throw new DomainError(403, 'FORBIDDEN', 'Identity directory access is restricted.');
+    }
     const tId = user.tenantId;
     const users = this.state.users.filter((u) => u.tenantId === tId);
     const roleMatrix = (Object.keys(ROLE_PERMISSIONS) as RoleCode[]).map((role) => ({
@@ -2533,6 +2614,10 @@ class SchoolOsStore {
     correlationId: string
   ) {
     this.requirePermission(user, 'learner.write', correlationId, 'GUARDIAN_AUTHORITY', guardianId);
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((key) => !['authorityStatus', 'evidenceRef'].includes(key)) ||
+        !['VERIFIED', 'REVOKED'].includes(body.authorityStatus) || typeof body.evidenceRef !== 'string' || !body.evidenceRef.trim() || body.evidenceRef.length > 200) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'A valid authority decision and evidence reference are required.');
+    }
     const learner = this.state.learners.find(
       (l) => l.id === learnerId && l.tenantId === user.tenantId
     );
@@ -2655,12 +2740,8 @@ class SchoolOsStore {
     const invoices = canFinance
       ? this.state.invoices.filter((i) => i.tenantId === tId)
       : null;
-    const assessments = canExams
-      ? this.state.assessments.filter((a) => a.tenantId === tId)
-      : null;
-    const results = canExams
-      ? this.state.assessmentResults.filter((r) => r.tenantId === tId)
-      : null;
+    const assessments = canExams ? this.listScopedAssessments(user) : null;
+    const results = canExams ? this.listScopedAssessmentResults(user) : null;
     const transportRoutes = canTransport
       ? this.state.transportRoutes.filter((r) => r.tenantId === tId)
       : null;
@@ -2699,10 +2780,8 @@ class SchoolOsStore {
   getParentPortalOverview(user: SyntheticUser, correlationId: string) {
     this.requirePermission(user, 'parent.portal', correlationId, 'PARENT_PORTAL', user.id);
     const tId = user.tenantId;
-    const childIds = user.linkedLearnerIds ?? [];
-    const learners = this.state.learners.filter(
-      (l) => l.tenantId === tId && childIds.includes(l.id)
-    );
+    const learners = this.listLearners(user, correlationId);
+    const childIds = learners.map((learner) => learner.id);
     const invoices = this.state.invoices.filter(
       (i) => i.tenantId === tId && childIds.includes(i.learnerId)
     );
@@ -2717,8 +2796,8 @@ class SchoolOsStore {
         id: r.id,
         receiptNo: r.receiptNo,
         providerCode: r.providerCode,
-        amount: r.amount,
-        allocatedAmount: r.allocatedAmount,
+        amount: fromCents(r.allocations.filter((allocation) => invoiceNos.has(allocation.invoiceNo)).reduce((sum, allocation) => sum + toCents(allocation.amount), 0)),
+        allocatedAmount: fromCents(r.allocations.filter((allocation) => invoiceNos.has(allocation.invoiceNo)).reduce((sum, allocation) => sum + toCents(allocation.amount), 0)),
         receiptStatus: r.receiptStatus,
         receivedAt: r.receivedAt,
         allocations: r.allocations.filter((a) => invoiceNos.has(a.invoiceNo)),
@@ -2754,9 +2833,9 @@ class SchoolOsStore {
         };
       });
 
-    const servicePoints = this.state.servicePoints.filter((s) => s.tenantId === tId);
+    const servicePoints = this.state.servicePoints.filter((s) => s.tenantId === tId && this.canAccessServicePoint(user, s.id));
     const queueTickets = this.state.queueTickets
-      .filter((q) => q.tenantId === tId)
+      .filter((q) => q.tenantId === tId && q.ownerUserId === user.id && this.canAccessServicePoint(user, q.servicePointId))
       .slice(-6)
       .map((q) => ({
         id: q.id,
@@ -2767,9 +2846,11 @@ class SchoolOsStore {
         issuedAt: q.issuedAt,
       }));
 
-    const deliveries = this.state.messageDeliveries.filter(
-      (d) => d.tenantId === tId && d.status === 'DELIVERED'
-    );
+    const deliveries = this.state.messageDeliveries.filter((delivery) => {
+      if (delivery.tenantId !== tId || delivery.status !== 'DELIVERED' || !delivery.learnerId || !delivery.recipientGuardianId) return false;
+      const learner = learners.find((item) => item.id === delivery.learnerId);
+      return Boolean(learner && this.verifiedGuardian(user, learner)?.guardianId === delivery.recipientGuardianId);
+    });
 
     const transportRoutes = this.state.transportRoutes
       .filter((r) => r.tenantId === tId && r.status === 'ACTIVE')
@@ -3630,6 +3711,14 @@ class SchoolOsStore {
     if (!Array.isArray(entries) || entries.length === 0) {
       throw new DomainError(400, 'VALIDATION_FAILED', 'At least one learner score entry is required.');
     }
+    const learnerIds = new Set<string>();
+    for (const item of entries) {
+      if (!item || typeof item.learnerId !== 'string' || learnerIds.has(item.learnerId)) {
+        throw new DomainError(400, 'VALIDATION_FAILED', 'Each learner must appear once.');
+      }
+      learnerIds.add(item.learnerId);
+      this.validateAssessmentMark(user, { assessmentId, learnerId: item.learnerId, score: item.score }, correlationId);
+    }
     const saved: AssessmentResult[] = [];
     for (const item of entries) {
       saved.push(
@@ -3715,19 +3804,29 @@ class SchoolOsStore {
       (c) => c.id === body.classId && c.tenantId === user.tenantId
     );
     if (!cls) throw new DomainError(404, 'NOT_FOUND', 'Class not found in active tenant.');
-    if (user.role === 'TEACHER' && !user.assignedClassIds.includes(cls.id)) {
+    if (!this.canAccessClass(user, cls.id)) {
       throw new DomainError(403, 'FORBIDDEN', `Teacher is not assigned to ${cls.name}.`);
     }
     if (!Array.isArray(body.entries) || body.entries.length === 0) {
       throw new DomainError(400, 'VALIDATION_FAILED', 'Subject attendance entries required.');
     }
 
+    const seen = new Set<string>();
+    for (const entry of body.entries) {
+      if (!entry || typeof entry.learnerId !== 'string' || seen.has(entry.learnerId) || !['PRESENT', 'LATE', 'AUTHORISED_ABSENCE', 'EARLY_DEPARTURE'].includes(entry.status)) {
+        throw new DomainError(400, 'VALIDATION_FAILED', 'Invalid or duplicate attendance entry.');
+      }
+      seen.add(entry.learnerId);
+      const learner = this.state.learners.find((item) => item.id === entry.learnerId && item.tenantId === user.tenantId);
+      if (!learner || learner.classId !== cls.id || !this.canAccessClass(user, learner.classId)) {
+        throw new DomainError(404, 'NOT_FOUND', 'Learner not found in this class.');
+      }
+    }
     const recorded: SubjectAttendanceRecord[] = [];
     for (const entry of body.entries) {
       const learner = this.state.learners.find(
-        (l) => l.id === entry.learnerId && l.tenantId === user.tenantId
-      );
-      if (!learner) continue;
+        (l) => l.id === entry.learnerId && l.tenantId === user.tenantId && l.classId === cls.id
+      )!;
       const existing = this.state.subjectAttendance.find(
         (s) =>
           s.tenantId === user.tenantId &&

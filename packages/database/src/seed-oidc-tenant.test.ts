@@ -38,6 +38,7 @@ test('seedOidcTenantMembership sets app.tenant_id before inserting into FORCE RL
     fullName: 'Dr. Wanjiku',
     roleCode: 'PRINCIPAL',
     schoolIds: ['school-01'],
+    assignedServicePointIds: ['desk-01'],
     runtimeDbRole: 'schoolos_runtime',
   });
 
@@ -53,6 +54,8 @@ test('seedOidcTenantMembership sets app.tenant_id before inserting into FORCE RL
   assert.match(queries[3].sql, /INSERT INTO platform\.tenants/);
   assert.match(queries[4].sql, /INSERT INTO platform\.tenant_memberships/);
   assert.equal(queries[4].params?.[8], '["school-01"]');
+  assert.equal(queries[4].params?.[11], '["desk-01"]');
+  assert.equal(queries[4].params?.[12], true);
   assert.equal(queries[5].sql, 'COMMIT');
 });
 

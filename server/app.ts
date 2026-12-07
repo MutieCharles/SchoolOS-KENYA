@@ -158,7 +158,7 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
             roleLabel: membership.roleLabel,
             schoolIds: membership.schoolIds,
             assignedClassIds: membership.assignedClassIds,
-            assignedServicePointIds: [],
+            assignedServicePointIds: membership.assignedServicePointIds,
             linkedLearnerIds: membership.linkedLearnerIds,
             status: 'ACTIVE',
           };
@@ -509,9 +509,7 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
     const authedReq = req as AuthedRequest;
     try {
       const items = store.listLearners(authedReq.authUser!, authedReq.correlationId);
-      const classes = store.state.classes.filter(
-        (c) => c.tenantId === authedReq.authUser!.tenantId
-      );
+      const classes = store.listScopedClasses(authedReq.authUser!);
       res.json({ items, classes });
     } catch (err) {
       sendDomainError(res, err, authedReq.correlationId);
@@ -552,16 +550,18 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
     try {
       const user = authedReq.authUser!;
       store.requirePermission(user, 'attendance.read', authedReq.correlationId, 'ATTENDANCE', 'LIST');
-      const classes = store.state.classes.filter((c) => c.tenantId === user.tenantId);
-      const registers = store.state.registers.filter((r) => r.tenantId === user.tenantId);
-      const exceptions = store.state.attendanceExceptions.filter(
-        (e) => e.tenantId === user.tenantId
-      );
+      const classes = store.listScopedClasses(user);
+      const registers = store.listScopedRegisters(user);
+      const registerIds = new Set(registers.map((register) => register.id));
       const learners = store.listLearners(user, authedReq.correlationId);
-      const subjectAttendance = store.state.subjectAttendance.filter(
-        (s) => s.tenantId === user.tenantId
+      const learnerIds = new Set(learners.map((learner) => learner.id));
+      const exceptions = store.state.attendanceExceptions.filter(
+        (exception) => exception.tenantId === user.tenantId && (user.role !== 'TEACHER' || (registerIds.has(exception.registerId) && learnerIds.has(exception.learnerId)))
       );
-      const assessments = store.state.assessments.filter((a) => a.tenantId === user.tenantId);
+      const subjectAttendance = store.state.subjectAttendance.filter(
+        (record) => record.tenantId === user.tenantId && store.canAccessClass(user, record.classId) && (user.role !== 'TEACHER' || learnerIds.has(record.learnerId))
+      );
+      const assessments = store.listScopedAssessments(user);
       const termHeatmap = store.getTermAttendanceHeatmap(user, authedReq.correlationId);
       res.json({ classes, registers, exceptions, learners, subjectAttendance, assessments, termHeatmap });
     } catch (err) {
@@ -598,7 +598,7 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
         sessionCode || 'MORNING',
         authedReq.correlationId
       );
-      res.json(reg);
+      res.json(store.listScopedRegisters(authedReq.authUser!).find((item) => item.id === reg.id));
     } catch (err) {
       sendDomainError(res, err, authedReq.correlationId);
     }
@@ -623,7 +623,7 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
           note,
           authedReq.correlationId
         );
-        res.json(reg);
+        res.json(store.listScopedRegisters(authedReq.authUser!).find((item) => item.id === reg.id));
       } catch (err) {
         sendDomainError(res, err, authedReq.correlationId);
       }
@@ -641,7 +641,7 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
           String(req.params.id),
           authedReq.correlationId
         );
-        res.json(reg);
+        res.json(store.listScopedRegisters(authedReq.authUser!).find((item) => item.id === reg.id));
       } catch (err) {
         sendDomainError(res, err, authedReq.correlationId);
       }
@@ -973,9 +973,9 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
       const user = authedReq.authUser!;
       store.requirePermission(user, 'queue.read', authedReq.correlationId, 'QUEUE', 'LIST');
       const servicePoints = store.state.servicePoints.filter(
-        (s) => s.tenantId === user.tenantId
+        (s) => s.tenantId === user.tenantId && store.canAccessServicePoint(user, s.id)
       );
-      const tickets = store.state.queueTickets.filter((q) => q.tenantId === user.tenantId);
+      const tickets = store.state.queueTickets.filter((q) => q.tenantId === user.tenantId && store.canAccessServicePoint(user, q.servicePointId));
       // Privacy-safe public screen projection (QUE-002 / TEST-018)
       const publicDisplay = tickets
         .filter((q) => ['WAITING', 'CALLED', 'SERVING'].includes(q.state))
@@ -1000,7 +1000,10 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
         req.body,
         authedReq.correlationId
       );
-      res.status(201).json(ticket);
+      res.status(201).json(authedReq.authUser!.role === 'PARENT' ? {
+        id: ticket.id, tokenNumber: ticket.tokenNumber, servicePointName: ticket.servicePointName,
+        state: ticket.state, priority: ticket.priority, issuedAt: ticket.issuedAt,
+      } : ticket);
     } catch (err) {
       sendDomainError(res, err, authedReq.correlationId);
     }
@@ -1059,8 +1062,8 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
           webhookBacklog: store.state.webhookInbox.filter(
             (w) => w.tenantId === tId && w.processStatus === 'PENDING_PROCESSING'
           ).length,
-          missingRegisters: store.state.registers.filter(
-            (r) => r.tenantId === tId && r.status === 'MISSING_REGISTER'
+          missingRegisters: store.listScopedRegisters(user).filter(
+            (r) => r.status === 'MISSING_REGISTER'
           ).length,
         },
       });
@@ -1382,7 +1385,7 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
       ? store.listLearners(user, authedReq.correlationId)
       : [];
     const activeLearnersList = learners.filter((l) => l.enrolmentStatus === 'ACTIVE');
-    const classes = store.state.classes.filter((c) => c.tenantId === tId);
+    const classes = store.listScopedClasses(user);
 
     const close = canViewFinance
       ? store.state.dailyCloses.find((d) => d.tenantId === tId)
@@ -1420,14 +1423,14 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
         feeCollectedTerm: canViewFinance ? fromCents(totalConfirmedCents) : null,
         classCount: classes.length,
         assessmentCount: canViewExams
-          ? store.state.assessments.filter((a) => a.tenantId === tId).length
+          ? store.listScopedAssessments(user).length
           : null,
         paymentTransactionCount: canViewFinance ? receipts.length : null,
         systemUsersCount: store.state.users.filter((u) => u.tenantId === tId && u.status === 'ACTIVE')
           .length,
         securityRolesCount: 9,
-        missingRegisters: store.state.registers.filter(
-          (r) => r.tenantId === tId && r.status === 'MISSING_REGISTER'
+        missingRegisters: store.listScopedRegisters(user).filter(
+          (r) => r.status === 'MISSING_REGISTER'
         ).length,
         openIncidents: store.state.incidents.filter(
           (i) => i.tenantId === tId && i.status !== 'RESOLVED'
@@ -1671,11 +1674,11 @@ export function createApiApp(options?: { oidcRuntime?: { adapter: OidcIdentityAd
       store.requirePermission(user, 'exam.read', authedReq.correlationId, 'EXAM', 'OVERVIEW');
       const tId = user.tenantId;
       res.json({
-        assessments: store.state.assessments.filter((a) => a.tenantId === tId),
-        results: store.state.assessmentResults.filter((r) => r.tenantId === tId),
+        assessments: store.listScopedAssessments(user),
+        results: store.listScopedAssessmentResults(user),
         learners: store.listLearners(user, authedReq.correlationId),
-        classes: store.state.classes.filter((c) => c.tenantId === tId),
-        academicTransitions: store.state.academicTransitions.filter((b) => b.tenantId === tId),
+        classes: store.listScopedClasses(user),
+        academicTransitions: user.role === 'TEACHER' ? [] : store.state.academicTransitions.filter((b) => b.tenantId === tId),
         subjects: EXAM_SUBJECTS,
         examTitles: EXAM_TITLES,
         terms: EXAM_TERM_LABELS,

@@ -15,6 +15,7 @@ export interface ResolvedTenantMembership {
   roleLabel: string;
   schoolIds: string[];
   assignedClassIds: string[];
+  assignedServicePointIds: string[];
   linkedLearnerIds: string[];
 }
 
@@ -47,6 +48,7 @@ export async function resolveOidcMembership(
         m.role_label,
         m.school_ids,
         m.assigned_class_ids,
+        m.assigned_service_point_ids,
         m.linked_learner_ids
       FROM platform.tenant_memberships m
       JOIN platform.tenants t ON t.id = m.tenant_id
@@ -75,6 +77,7 @@ export async function resolveOidcMembership(
       roleLabel: String(row.role_label),
       schoolIds: Array.isArray(row.school_ids) ? row.school_ids.map(String) : [],
       assignedClassIds: Array.isArray(row.assigned_class_ids) ? row.assigned_class_ids.map(String) : [],
+      assignedServicePointIds: Array.isArray(row.assigned_service_point_ids) ? row.assigned_service_point_ids.map(String) : [],
       linkedLearnerIds: Array.isArray(row.linked_learner_ids) ? row.linked_learner_ids.map(String) : [],
     };
   } catch (err) {
@@ -105,6 +108,7 @@ export async function getActiveMembershipById(
         m.role_label,
         m.school_ids,
         m.assigned_class_ids,
+        m.assigned_service_point_ids,
         m.linked_learner_ids
       FROM platform.tenant_memberships m
       JOIN platform.tenants t ON t.id = m.tenant_id
@@ -130,6 +134,7 @@ export async function getActiveMembershipById(
       roleLabel: String(row.role_label),
       schoolIds: Array.isArray(row.school_ids) ? row.school_ids.map(String) : [],
       assignedClassIds: Array.isArray(row.assigned_class_ids) ? row.assigned_class_ids.map(String) : [],
+      assignedServicePointIds: Array.isArray(row.assigned_service_point_ids) ? row.assigned_service_point_ids.map(String) : [],
       linkedLearnerIds: Array.isArray(row.linked_learner_ids) ? row.linked_learner_ids.map(String) : [],
     };
   });
